@@ -397,21 +397,39 @@ def evaluate_model(
     )
 
 
+def _to_max_seconds(wave: np.ndarray, max_seconds: float, sr: int = TARGET_SR) -> np.ndarray:
+    max_n = int(max_seconds * sr)
+    if wave.size <= max_n:
+        return wave
+    start = (wave.size - max_n) // 2
+    return wave[start : start + max_n]
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Benchmark 3 gender models on LibriSpeech + FLEURS.")
     parser.add_argument("--libri-per-gender", type=int, default=125)
     parser.add_argument("--fleurs-per-lang-gender", type=int, default=25)
+    parser.add_argument("--max-seconds", type=float, default=5.0)
     args = parser.parse_args()
 
     torch.set_num_threads(1)
 
     print("Loading LibriSpeech + FLEURS (5 languages) benchmark set...", flush=True)
     t_data = time.perf_counter()
-    samples = load_benchmark_samples(
+    raw_samples = load_benchmark_samples(
         n_libri_per_gender=args.libri_per_gender,
         n_fleurs_per_lang_gender=args.fleurs_per_lang_gender,
     )
-    print(f"Loaded {len(samples)} clips in {time.perf_counter() - t_data:.2f}s", flush=True)
+    samples = [
+        SampleClip(
+            source=s.source,
+            clip_id=s.clip_id,
+            gender=s.gender,
+            wave=_to_max_seconds(s.wave, args.max_seconds),
+        )
+        for s in raw_samples
+    ]
+    print(f"Loaded {len(samples)} clips (capped to <={args.max_seconds:.1f}s) in {time.perf_counter() - t_data:.2f}s", flush=True)
 
     # 100-clip robustness subset (50 LibriSpeech + 50 FLEURS across all 5 langs)
     libri_sub = [s for s in samples if s.source == "librispeech"][:50]
@@ -442,7 +460,7 @@ def main() -> None:
     )
 
     def pred_ecapa_fp32(w: np.ndarray) -> tuple[str, float]:
-        with torch.no_grad():
+        with torch.inference_mode():
             logits = ecapa_fp32(torch.from_numpy(w).unsqueeze(0)).squeeze(0).numpy()
         probs = _softmax(logits)
         idx = int(np.argmax(probs))

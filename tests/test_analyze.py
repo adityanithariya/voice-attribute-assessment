@@ -17,10 +17,12 @@ from app.audio import (
     assess_quality_details,
     load_audio_with_info,
 )
-from app.main import app
+from app.inference import Predictor
+from app.main import app, predictor
 
 client = TestClient(app)
 FIXTURE_SPEECH = Path(__file__).resolve().parent / "fixtures" / "speech_sample.flac"
+FIXTURE_FEMALE = Path(__file__).resolve().parent / "fixtures" / "speech_female.flac"
 
 
 def _load_sample_speech() -> tuple[np.ndarray, int]:
@@ -154,6 +156,10 @@ def test_analyze_returns_contract_on_good_and_bad_uploads():
     } <= body.keys()
     uuid.UUID(body["contact_id"])
     assert body["audio_quality"] == "good"
+    assert body["gender"]["prediction"] == "male"
+    assert 0.6 <= body["gender"]["confidence"] <= 1.0
+    assert body["age_bracket"]["prediction"] == "unknown"
+    assert body["language"]["prediction"] == "unknown"
     assert body["processing_ms"] >= 0
 
     # Bad bytes must return 200 with audio_quality='insufficient', not 500
@@ -163,3 +169,40 @@ def test_analyze_returns_contract_on_good_and_bad_uploads():
     assert bad_res.status_code == 200
     assert bad_res.json()["audio_quality"] == "insufficient"
     assert bad_res.json()["gender"]["prediction"] == "unknown"
+
+
+def test_analyze_predicts_female_fixture():
+    raw = FIXTURE_FEMALE.read_bytes()
+    res = client.post("/analyze", files={"audio": ("speech_female.flac", raw, "audio/flac")})
+    assert res.status_code == 200
+    body = res.json()
+    assert body["audio_quality"] == "good"
+    assert body["gender"]["prediction"] == "female"
+    assert 0.6 <= body["gender"]["confidence"] <= 1.0
+
+
+def test_predictor_handles_resampling_and_unknown_threshold():
+    wave, sr = _load_sample_speech()
+    # Downsample to 8kHz to test Predictor internal resampling path
+    wave_8k = wave[::2]
+    res_8k = predictor.predict(wave_8k, 8000)
+    assert res_8k["gender"].prediction == "male"
+    assert res_8k["gender"].confidence >= 0.6
+
+    # Confidence threshold fallback to 'unknown'
+    strict = Predictor(unknown_threshold=1.01)
+    res_strict = strict.predict(wave, sr)
+    assert res_strict["gender"].prediction == "unknown"
+    assert 0.5 <= res_strict["gender"].confidence <= 1.0
+
+
+def test_predictor_loads_offline_and_applies_temperature(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("HF_HUB_OFFLINE", "1")
+    wave, sr = _load_sample_speech()
+    offline_pred = Predictor()
+    uncalibrated = Predictor(temperature=1.0)
+    res_cal = offline_pred.predict(wave, sr)["gender"]
+    res_raw = uncalibrated.predict(wave, sr)["gender"]
+    assert res_cal.prediction == "male"
+    assert res_cal.confidence <= res_raw.confidence
+

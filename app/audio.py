@@ -260,7 +260,7 @@ def assess_quality_details(
     vad_wave = wave_ac if vad_sr == sr else _resample(wave_ac, sr, vad_sr)
 
     vad_model = _get_vad_model()
-    with torch.no_grad():
+    with torch.inference_mode():
         segments = get_speech_timestamps(
             torch.from_numpy(vad_wave),
             vad_model,

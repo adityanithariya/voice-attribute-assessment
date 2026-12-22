@@ -110,7 +110,11 @@ For full benchmark tables, model evaluations, and chronological decision logs, s
    - **Why Silero VAD:** Chosen over custom DSP heuristics and WebRTC VAD to avoid brittle hand-tuned thresholds while reliably rejecting white noise and steady tones (~12 ms p50 on 5s audio; see [`CHANGELOG.md`](CHANGELOG.md)).
    - **Degradation:** Clips flagged `insufficient` short-circuit inference and return `"unknown"` attributes.
 
-3. **Gender Inference (`app/inference.py`)** *(Next — benchmarked in `benchmark/benchmark_gender_models.py`, see [`CHANGELOG.md`](CHANGELOG.md#step-2--gender-inference-model-selection-benchmarking-complete))*
+3. **Gender Inference (`app/inference.py`)**
+   - **Model:** [`JaesungHuh/voice-gender-classifier`](https://huggingface.co/JaesungHuh/voice-gender-classifier) — ECAPA-TDNN (`C=1024`, ~61.9 MB FP32, MIT license, trained on VoxCeleb2 with MUSAN/RIR augmentation; zero overlap with LibriSpeech or FLEURS).
+   - **Why ECAPA-TDNN FP32:** Benchmarked 3 candidates on **500 `<=5s` chunks** across LibriSpeech + 5 FLEURS languages (`en_us`, `fr_fr`, `hi_in`, `ta_in`, `ur_pk`). ECAPA-TDNN reached **95.6–95.8% accuracy** (vs 93.6% for Wav2Vec2-Base), with FP32 delivering **22.8 ms p50** CPU latency (vs 47.6 ms INT8 ONNX and 177.0 ms Wav2Vec2; see [`CHANGELOG.md`](CHANGELOG.md)).
+   - **Calibrated Confidence:** Softmax logits are scaled by **`T* = 1.1120`** (fitted via 5-fold CV in `benchmark/calibrate_confidence.py`, reducing 8 kHz telephony ECE from `0.0636 -> 0.0414` and clean ECE to `0.0136`), falling back to `"unknown"` below `0.60` (empirically `41.7%` acc in `[0.5, 0.6]`). `age_bracket` and `language` remain `"unknown"`.
+   - **Runtime & Offline Packaging:** Runs under `torch.inference_mode()` with pure-PyTorch log-mel filterbanks (no `torchaudio`), embedded into the Docker image at build time (`scripts/prefetch_models.py`, `HF_HUB_OFFLINE=1`), and achieves **~35.5 ms** (WAV/MP3) and **~71.8 ms** (WebM/Opus) end-to-end p50 on 5s clips (`benchmark/benchmark_e2e.py`).
 
 4. **Privacy Guarantee**
    - Uploaded audio bytes are processed strictly in memory (`BytesIO` and `ffmpeg` stdin/stdout pipes), never written to disk, and never logged (only non-PII telemetry such as `contact_id`, `processing_ms`, `audio_quality`, and prediction labels are logged).
