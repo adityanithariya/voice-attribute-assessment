@@ -4,7 +4,17 @@ Chronological record of architectural decisions, trade-offs, and reproducible be
 
 ---
 
-## Step 2 — Gender Inference Implementation & End-to-End Benchmark
+## Step 3 — Voice Rings Web UI (`app/static/index.html`, `GET /`)
+
+- **Concept & Layout:** Redesigned `app/static/index.html` as a calm, dark-ink scientific instrument (`Voice Rings`) served at `GET /`. Each analysed 5-second chunk adds an outward concentric SVG ring from the central record/stop core; while recording, an outermost live ring modulates with `Web Audio AnalyserNode` mic RMS amplitude before locking in.
+- **Visual Encoding & Summary:** Hue encodes prediction (`female` = amber, `male` = teal, `unknown` = grey), opacity & stroke width encode confidence, and ring texture encodes `audio_quality` (`good` = smooth solid, `degraded` = dotted grain, `insufficient` = broken dashes) alongside explicit text labels. Stopping computes a confidence-weighted call verdict in the browser inside the core.
+- **Timeline & Upload:** Bottom timeline strip renders per-chunk chips (`#1`, `#2`, ...); hovering/tapping highlights the matching ring and inspects its full `/analyze` response. Supports both upload button and drag-and-drop onto the ring stage.
+- **Transport-Agnostic Architecture:** Isolated `fetch` inside `HttpTransport` (`start`, `sendChunk`, `stop`, `close`, `onResult`/`onError`/`onStatus` across `idle|connecting|open|reconnecting|closed`) emitting `{ seq, isFinal, latencyMs, data }`, with a documented `WebSocketTransport` stub selectable in one config line (`ACTIVE_TRANSPORT`) and a decoupled `AudioCapture` module (`5000 ms` self-contained `MediaRecorder` slices, tracks stopped & buffers released immediately, zero `localStorage`/`IndexedDB`).
+- **Verification:** `test_ui_index_served` and full suite (`11/11` passing).
+
+---
+
+## Step 2 — Gender Inference Implementation & End-to-End Benchmark (`87a57f3`)
 
 **Selected Model:** **ECAPA-TDNN FP32 (`JaesungHuh/voice-gender-classifier`)**
 - **Decision rationale:** Tied within 0.2% of ECAPA-TDNN INT8 ONNX on 5s-chunk accuracy (**95.60%** vs **95.80%** across 500 clips) and cleanly ahead of Wav2Vec2-Base (**93.60%**), while delivering the fastest, most consistent CPU latency (**22.82 ms p50 / 23.47 ms max** on 5s audio), strong calibration (**ECE = 0.0164**, **Brier = 0.0334**), and zero training overlap with LibriSpeech or FLEURS (trained on VoxCeleb2 with MUSAN/RIR augmentation).

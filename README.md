@@ -116,6 +116,23 @@ For full benchmark tables, model evaluations, and chronological decision logs, s
    - **Calibrated Confidence:** Softmax logits are scaled by **`T* = 1.1120`** (fitted via 5-fold CV in `benchmark/calibrate_confidence.py`, reducing 8 kHz telephony ECE from `0.0636 -> 0.0414` and clean ECE to `0.0136`), falling back to `"unknown"` below `0.60` (empirically `41.7%` acc in `[0.5, 0.6]`). `age_bracket` and `language` remain `"unknown"`.
    - **Runtime & Offline Packaging:** Runs under `torch.inference_mode()` with pure-PyTorch log-mel filterbanks (no `torchaudio`), embedded into the Docker image at build time (`scripts/prefetch_models.py`, `HF_HUB_OFFLINE=1`), and achieves **~35.5 ms** (WAV/MP3) and **~71.8 ms** (WebM/Opus) end-to-end p50 on 5s clips (`benchmark/benchmark_e2e.py`).
 
-4. **Privacy Guarantee**
+4. **Web UI — Voice Rings (`app/static/index.html`, served at `GET /`)**
+   - Single-file, zero-dependency scientific instrument UI: each analysed 5-second chunk adds a concentric SVG ring outward from the record/stop core, modulated live by `AnalyserNode` mic amplitude while recording.
+   - **Visual encoding:** `female` = amber, `male` = teal, `unknown` = neutral grey; opacity & stroke width scale with confidence; ring texture encodes `audio_quality` (`good` = solid, `degraded` = dotted grain, `insufficient` = broken dashes), always paired with text labels.
+   - **Controls & Transport:** Supports button or drag-and-drop file upload, interactive chunk timeline chips, per-call and running average latency, and a confidence-weighted browser call verdict in the core after stopping. Built around a transport-agnostic interface (`HttpTransport` over `POST /analyze` + documented `WebSocketTransport` stub) and a swappable `AudioCapture` module.
+
+5. **Privacy Guarantee**
    - Uploaded audio bytes are processed strictly in memory (`BytesIO` and `ffmpeg` stdin/stdout pipes), never written to disk, and never logged (only non-PII telemetry such as `contact_id`, `processing_ms`, `audio_quality`, and prediction labels are logged).
+
+## Running & Testing
+
+```bash
+# Local
+uvicorn app.main:app --reload        # UI at http://localhost:8000
+pytest -v                           # 11 unit & integration tests
+
+# Docker (weights pre-embedded at build time, runs offline)
+docker compose up --build
+```
+
 

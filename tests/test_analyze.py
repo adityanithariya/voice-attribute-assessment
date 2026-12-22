@@ -66,6 +66,19 @@ def test_healthz():
     assert res.json()["ok"] is True
 
 
+def test_ui_index_served():
+    res = client.get("/")
+    assert res.status_code == 200
+    assert "text/html" in res.headers["content-type"]
+    assert "/analyze" in res.text
+    assert "Voice Rings" in res.text
+    assert "HttpTransport" in res.text
+    assert "WebSocketTransport" in res.text
+    assert "AudioCapture" in res.text
+    assert "createAnalyser" in res.text
+    assert "CHUNK_DURATION_MS = 5000" in res.text
+
+
 def test_load_audio_soundfile_resamples_and_downmixes():
     wave_16k, _ = _load_sample_speech()
     # Upsample to 48kHz stereo WAV to verify downmix + resample back to 16kHz mono

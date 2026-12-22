@@ -13,8 +13,10 @@ from __future__ import annotations
 import logging
 import time
 import uuid
+from pathlib import Path
 
 from fastapi import FastAPI, File, UploadFile
+from fastapi.responses import FileResponse
 
 from app.audio import (
     AudioDecodeError,
@@ -31,9 +33,16 @@ logging.basicConfig(
 )
 logger = logging.getLogger("voice_attr")
 
+UI_INDEX = Path(__file__).resolve().parent / "static" / "index.html"
+
 app = FastAPI(title="Caller Attribute Inference")
 warmup_vad()
 predictor = Predictor()
+
+
+@app.get("/", include_in_schema=False)
+async def index() -> FileResponse:
+    return FileResponse(UI_INDEX)
 
 
 @app.get("/healthz")

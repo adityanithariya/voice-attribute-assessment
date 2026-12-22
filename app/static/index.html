@@ -1,0 +1,1515 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Voice Rings — Caller Attribute Instrument</title>
+  <style>
+    :root {
+      --ink: #06090f;
+      --ink-panel: #0b1019;
+      --ink-elevated: #101724;
+      --hairline: #1d2738;
+      --hairline-strong: #2c3a52;
+      --text: #e6edf7;
+      --muted: #7f8ea3;
+      --female-rgb: 245, 158, 11;   /* amber */
+      --male-rgb: 45, 212, 191;      /* teal */
+      --unknown-rgb: 148, 163, 184;  /* neutral grey */
+      --err-rgb: 248, 113, 113;      /* muted coral red */
+      --good: #34d399;
+      --degraded: #fbbf24;
+      --insufficient: #f87171;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+      background: var(--ink);
+      color: var(--text);
+      font-family: var(--sans);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .app {
+      min-height: 100vh;
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 1.25rem 1.5rem 1.5rem;
+      display: grid;
+      grid-template-rows: auto 1fr auto;
+      gap: 1.25rem;
+    }
+
+    /* Header */
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+      padding-bottom: 0.9rem;
+      border-bottom: 1px solid var(--hairline);
+      flex-wrap: wrap;
+    }
+
+    .title-group {
+      display: flex;
+      align-items: baseline;
+      gap: 0.85rem;
+      flex-wrap: wrap;
+    }
+
+    .title-group h1 {
+      margin: 0;
+      font-size: 0.95rem;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    .title-group span {
+      font-family: var(--mono);
+      font-size: 0.75rem;
+      color: var(--muted);
+    }
+
+    .top-meta {
+      display: flex;
+      align-items: center;
+      gap: 1.25rem;
+      flex-wrap: wrap;
+      font-family: var(--mono);
+      font-size: 0.76rem;
+      color: var(--muted);
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      padding: 0.25rem 0.65rem;
+      border: 1px solid var(--hairline);
+      border-radius: 3px;
+      color: var(--text);
+    }
+
+    .status-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--muted);
+    }
+    .status-dot[data-conn="open"] { background: var(--good); }
+    .status-dot[data-conn="connecting"],
+    .status-dot[data-conn="reconnecting"] { background: var(--degraded); }
+    .status-dot[data-conn="closed"] { background: var(--muted); }
+
+    /* Main Workspace: Rings center/left + Instrument panel right */
+    .workspace {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(320px, 380px);
+      gap: 1.5rem;
+      align-items: stretch;
+      min-width: 0;
+    }
+
+    .stage {
+      position: relative;
+      min-width: 0;
+      display: grid;
+      grid-template-rows: 1fr auto;
+      justify-items: center;
+      align-items: center;
+      gap: 0.75rem;
+      padding: 1.15rem 1.15rem 1rem;
+      border: 1px solid var(--hairline);
+      background: var(--ink-panel);
+      border-radius: 6px;
+      min-height: 460px;
+      overflow: hidden;
+      transition: border-color 220ms ease, background-color 220ms ease;
+    }
+
+    .stage.drag-over {
+      border-color: rgb(var(--male-rgb));
+      background: rgba(45, 212, 191, 0.04);
+    }
+
+    .drag-banner {
+      position: absolute;
+      inset: 0.75rem;
+      border: 1px dashed rgba(45, 212, 191, 0.7);
+      border-radius: 4px;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      font-family: var(--mono);
+      font-size: 0.85rem;
+      color: rgb(var(--male-rgb));
+      background: rgba(6, 9, 15, 0.82);
+      pointer-events: none;
+      z-index: 5;
+    }
+
+    .stage.drag-over .drag-banner {
+      display: flex;
+    }
+
+    .ring-wrap {
+      position: relative;
+      width: min(100%, 460px);
+      max-width: 460px;
+      aspect-ratio: 1 / 1;
+      display: grid;
+      place-items: center;
+      overflow: hidden;
+    }
+
+    svg#voiceRings {
+      width: 100%;
+      height: 100%;
+      display: block;
+      overflow: hidden;
+    }
+
+    .ring-path {
+      fill: none;
+      transition: stroke-opacity 240ms ease, stroke-width 240ms ease, stroke 240ms ease;
+    }
+
+    .ring-path.forming {
+      stroke-dasharray: 4 4;
+    }
+
+    .ring-path.selected {
+      filter: drop-shadow(0 0 6px rgba(255, 255, 255, 0.25));
+    }
+
+    /* Core record/stop button centered over SVG core */
+    .core-btn {
+      position: absolute;
+      width: clamp(104px, 27%, 126px);
+      height: clamp(104px, 27%, 126px);
+      border-radius: 50%;
+      border: 1px solid var(--hairline-strong);
+      background: var(--ink);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 0.22rem;
+      padding: 0.65rem;
+      cursor: pointer;
+      text-align: center;
+      transition: border-color 200ms ease, transform 180ms ease, background-color 200ms ease;
+      z-index: 2;
+    }
+
+    .core-btn:hover {
+      border-color: var(--text);
+    }
+
+    .core-btn:focus-visible,
+    .btn:focus-visible,
+    .chip:focus-visible {
+      outline: 2px solid #e6edf7;
+      outline-offset: 2px;
+    }
+
+    .core-btn[data-state="recording"] {
+      border-color: rgb(var(--err-rgb));
+      background: rgba(248, 113, 113, 0.08);
+    }
+
+    .core-label {
+      font-family: var(--mono);
+      font-size: 0.64rem;
+      letter-spacing: 0.07em;
+      text-transform: uppercase;
+      color: var(--muted);
+      line-height: 1.15;
+    }
+
+    .core-main {
+      font-family: var(--mono);
+      font-size: 0.94rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      line-height: 1.1;
+    }
+
+    .core-sub {
+      font-family: var(--mono);
+      font-size: 0.64rem;
+      color: var(--muted);
+      line-height: 1.2;
+    }
+
+    .stage-footer {
+      width: 100%;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.75rem;
+      padding-top: 0.75rem;
+      border-top: 1px solid var(--hairline);
+      flex-wrap: wrap;
+    }
+
+    .stage-actions {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      flex-wrap: wrap;
+    }
+
+    .btn {
+      font-family: var(--mono);
+      font-size: 0.75rem;
+      padding: 0.42rem 0.8rem;
+      border: 1px solid var(--hairline-strong);
+      border-radius: 3px;
+      background: var(--ink-elevated);
+      color: var(--text);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      transition: border-color 180ms ease;
+    }
+
+    .btn:hover:not(:disabled) {
+      border-color: var(--text);
+    }
+
+    .btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    input[type="file"] { display: none; }
+
+    /* Visual encoding legend — text always paired with hue/texture */
+    .legend {
+      display: flex;
+      gap: 0.85rem;
+      flex-wrap: wrap;
+      font-family: var(--mono);
+      font-size: 0.7rem;
+      color: var(--muted);
+    }
+
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+    }
+
+    .swatch {
+      width: 14px;
+      height: 0;
+      border-top-width: 2px;
+      border-top-style: solid;
+    }
+    .swatch.female { border-color: rgb(var(--female-rgb)); }
+    .swatch.male { border-color: rgb(var(--male-rgb)); }
+    .swatch.unknown { border-color: rgb(var(--unknown-rgb)); }
+    .swatch.good { border-color: var(--text); border-top-style: solid; }
+    .swatch.degraded { border-color: var(--text); border-top-style: dotted; }
+    .swatch.insufficient { border-color: var(--text); border-top-style: dashed; }
+
+    /* Right Instrument Readout Panel */
+    .panel {
+      min-width: 0;
+      border: 1px solid var(--hairline);
+      background: var(--ink-panel);
+      border-radius: 6px;
+      padding: 1.15rem 1.25rem;
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+    }
+
+    .panel-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.5rem;
+      padding-bottom: 0.75rem;
+      border-bottom: 1px solid var(--hairline);
+    }
+
+    .panel-title {
+      font-family: var(--mono);
+      font-size: 0.75rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    .state-tag {
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      padding: 0.18rem 0.5rem;
+      border: 1px solid var(--hairline-strong);
+      border-radius: 3px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+    .state-tag[data-ui-state="recording"] {
+      border-color: rgb(var(--err-rgb));
+      color: rgb(var(--err-rgb));
+    }
+    .state-tag[data-ui-state="analysing"] {
+      border-color: var(--degraded);
+      color: var(--degraded);
+    }
+    .state-tag[data-ui-state="mic_denied"],
+    .state-tag[data-ui-state="server_error"],
+    .state-tag[data-ui-state="insufficient"] {
+      border-color: var(--insufficient);
+      color: var(--insufficient);
+    }
+
+    .readout-primary {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 1rem;
+    }
+
+    .pred-value {
+      font-size: 1.85rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      font-family: var(--mono);
+    }
+    .pred-value[data-gender="female"] { color: rgb(var(--female-rgb)); }
+    .pred-value[data-gender="male"] { color: rgb(var(--male-rgb)); }
+    .pred-value[data-gender="unknown"] { color: rgb(var(--unknown-rgb)); }
+
+    .conf-value {
+      font-family: var(--mono);
+      font-size: 1.35rem;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .kv-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.75rem 1rem;
+      padding: 0.85rem 0;
+      border-top: 1px solid var(--hairline);
+      border-bottom: 1px solid var(--hairline);
+    }
+
+    .kv-label {
+      font-family: var(--mono);
+      font-size: 0.7rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin-bottom: 0.2rem;
+    }
+
+    .kv-val {
+      font-family: var(--mono);
+      font-size: 0.92rem;
+      font-variant-numeric: tabular-nums;
+    }
+    .kv-val.good { color: var(--good); }
+    .kv-val.degraded { color: var(--degraded); }
+    .kv-val.insufficient { color: var(--insufficient); }
+
+    .verdict-box {
+      padding: 0.75rem;
+      border: 1px solid var(--hairline);
+      border-radius: 4px;
+      background: var(--ink);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+    }
+
+    .verdict-box .kv-val {
+      text-transform: uppercase;
+    }
+
+    .raw-block {
+      margin: 0;
+      padding: 0.75rem;
+      border: 1px solid var(--hairline);
+      border-radius: 4px;
+      background: var(--ink);
+      font-family: var(--mono);
+      font-size: 0.71rem;
+      color: #a9b8cc;
+      white-space: pre-wrap;
+      word-break: break-word;
+      overflow-y: auto;
+      line-height: 1.4;
+      max-height: 230px;
+    }
+
+    .notice {
+      font-family: var(--mono);
+      font-size: 0.75rem;
+      color: var(--muted);
+      min-height: 1.1rem;
+    }
+    .notice.error { color: var(--insufficient); }
+
+    /* Bottom Timeline Strip */
+    .timeline-bar {
+      min-width: 0;
+      border: 1px solid var(--hairline);
+      background: var(--ink-panel);
+      border-radius: 6px;
+      padding: 0.75rem 1rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.55rem;
+    }
+
+    .timeline-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      color: var(--muted);
+    }
+
+    .chips {
+      display: flex;
+      gap: 0.5rem;
+      overflow-x: auto;
+      padding-bottom: 0.2rem;
+    }
+
+    .chip {
+      flex: 0 0 auto;
+      font-family: var(--mono);
+      font-size: 0.74rem;
+      padding: 0.35rem 0.65rem;
+      border-radius: 3px;
+      border: 1px solid var(--hairline);
+      background: var(--ink);
+      color: var(--text);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      transition: border-color 180ms ease, background-color 180ms ease;
+    }
+
+    .chip[data-gender="female"] { border-left: 3px solid rgb(var(--female-rgb)); }
+    .chip[data-gender="male"] { border-left: 3px solid rgb(var(--male-rgb)); }
+    .chip[data-gender="unknown"] { border-left: 3px solid rgb(var(--unknown-rgb)); }
+    .chip[data-status="error"] { border-left: 3px solid rgb(var(--err-rgb)); }
+
+    .chip.selected {
+      border-color: var(--text);
+      background: var(--ink-elevated);
+    }
+
+    .chip-empty {
+      font-family: var(--mono);
+      font-size: 0.75rem;
+      color: var(--muted);
+    }
+
+    @media (max-width: 860px) {
+      .workspace {
+        grid-template-columns: 1fr;
+      }
+      .stage {
+        min-height: 360px;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        transition: none !important;
+        animation: none !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="title-group">
+        <h1>Voice Rings</h1>
+        <span>in-memory · 5s chunk voiceprint</span>
+      </div>
+      <div class="top-meta">
+        <span>CHUNKS <strong id="chunkCount">0</strong></span>
+        <span>AVG LATENCY <strong id="avgLatency">-</strong></span>
+        <span class="status-pill">
+          <span id="connDot" class="status-dot" data-conn="idle"></span>
+          <span id="connText">IDLE</span>
+        </span>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <section id="ringStage" class="stage" aria-label="Voice rings visualisation and file drop zone">
+        <div class="drag-banner">Drop audio file to analyse</div>
+
+        <div class="ring-wrap">
+          <svg id="voiceRings" viewBox="-250 -250 500 500" role="img" aria-label="Tree-ring voiceprint of analysed audio chunks">
+            <g id="guideLayer"></g>
+            <g id="ringLayer"></g>
+            <circle id="liveRing" class="ring-path" cx="0" cy="0" r="76" stroke="rgba(148, 163, 184, 0.0)" stroke-width="1.5"></circle>
+          </svg>
+
+          <button id="coreBtn" class="core-btn" type="button" data-state="idle" aria-pressed="false" aria-label="Start recording 5-second audio chunks">
+            <span id="coreLabel" class="core-label">READY</span>
+            <span id="coreMain" class="core-main">RECORD</span>
+            <span id="coreSub" class="core-sub">5s chunks</span>
+          </button>
+        </div>
+
+        <div class="stage-footer">
+          <div class="stage-actions">
+            <label class="btn" for="fileInput" tabindex="0" role="button" aria-label="Upload audio file">Upload file</label>
+            <input id="fileInput" type="file" accept="audio/*,.wav,.mp3,.flac,.ogg,.webm,.m4a" />
+            <button id="clearBtn" class="btn" type="button" disabled>Reset rings</button>
+          </div>
+
+          <div class="legend" aria-label="Visual encoding legend">
+            <span class="legend-item"><span class="swatch female"></span>female (amber)</span>
+            <span class="legend-item"><span class="swatch male"></span>male (teal)</span>
+            <span class="legend-item"><span class="swatch unknown"></span>unknown</span>
+            <span class="legend-item"><span class="swatch good"></span>good</span>
+            <span class="legend-item"><span class="swatch degraded"></span>degraded</span>
+            <span class="legend-item"><span class="swatch insufficient"></span>insufficient</span>
+          </div>
+        </div>
+      </section>
+
+      <aside class="panel" aria-label="Chunk metrics and response details">
+        <div class="panel-head">
+          <span class="panel-title" id="panelHeading">Chunk Readout</span>
+          <span id="uiStateTag" class="state-tag" data-ui-state="idle">IDLE</span>
+        </div>
+
+        <div class="readout-primary">
+          <div id="predValue" class="pred-value" data-gender="unknown">-</div>
+          <div id="confValue" class="conf-value">-</div>
+        </div>
+
+        <div class="kv-grid">
+          <div>
+            <div class="kv-label">Audio Quality</div>
+            <div id="qualityValue" class="kv-val">-</div>
+          </div>
+          <div>
+            <div class="kv-label">Processing (Server)</div>
+            <div id="procMsValue" class="kv-val">-</div>
+          </div>
+          <div>
+            <div class="kv-label">Average Latency</div>
+            <div id="panelAvgValue" class="kv-val">-</div>
+          </div>
+          <div>
+            <div class="kv-label">Selected Chunk</div>
+            <div id="seqValue" class="kv-val">-</div>
+          </div>
+        </div>
+
+        <div class="verdict-box">
+          <div>
+            <div class="kv-label">Call Verdict (computed in browser)</div>
+            <div id="verdictValue" class="kv-val">unknown</div>
+          </div>
+          <div id="verdictMeta" class="notice">No qualifying chunks</div>
+        </div>
+
+        <div>
+          <div class="kv-label" style="margin-bottom: 0.35rem;">Full API Response</div>
+          <pre id="rawResponse" class="raw-block">Waiting for audio input.</pre>
+        </div>
+
+        <div id="noticeLine" class="notice" role="status" aria-live="polite">
+          Click the core to record 5s chunks, or upload/drop an audio file.
+        </div>
+      </aside>
+    </main>
+
+    <section class="timeline-bar" aria-label="Chunk timeline">
+      <div class="timeline-head">
+        <span>TIMELINE (hover or tap a chunk to inspect)</span>
+        <span id="timelineHint">No chunks yet</span>
+      </div>
+      <div id="chipStrip" class="chips">
+        <span class="chip-empty">Analysed 5-second rings will appear here in sequence.</span>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. Transport Configuration & Implementations (fetch isolated here)
+    // =========================================================================
+    const ACTIVE_TRANSPORT = "http"; // "http" | "ws" (stub)
+    const CHUNK_DURATION_MS = 5000;
+    const MIN_STOP_CHUNK_MS = 550;
+
+    /**
+     * Transport interface:
+     *   start()
+     *   sendChunk(seq, blob, filename)
+     *   stop()
+     *   close()
+     *   callbacks: { onResult(msg), onError(err), onStatus(state) }
+     *     where msg = { seq, isFinal, latencyMs, data }
+     *     and state in { "idle", "connecting", "open", "reconnecting", "closed" }
+     */
+    class HttpTransport {
+      constructor(callbacks, endpoint = "/analyze") {
+        this.callbacks = callbacks;
+        this.endpoint = endpoint;
+        this.inflight = new Map();
+      }
+
+      start() {
+        this.callbacks.onStatus("open");
+      }
+
+      async sendChunk(seq, blob, filename = `chunk_${seq}.webm`) {
+        const controller = new AbortController();
+        this.inflight.set(seq, controller);
+
+        const form = new FormData();
+        form.append("audio", blob, filename);
+        const t0 = performance.now();
+
+        try {
+          const res = await fetch(this.endpoint, {
+            method: "POST",
+            body: form,
+            signal: controller.signal,
+          });
+          if (!res.ok) {
+            throw new Error(`HTTP ${res.status}`);
+          }
+          const data = await res.json();
+          const latencyMs = Math.round(performance.now() - t0);
+          this.callbacks.onResult({
+            seq,
+            isFinal: true, // HTTP responses are always final
+            latencyMs,
+            data,
+          });
+        } catch (err) {
+          if (err.name !== "AbortError") {
+            this.callbacks.onError({ seq, message: err.message || "Request failed" });
+          }
+        } finally {
+          this.inflight.delete(seq);
+        }
+      }
+
+      stop() {
+        this.callbacks.onStatus("closed");
+      }
+
+      close() {
+        for (const controller of this.inflight.values()) {
+          controller.abort();
+        }
+        this.inflight.clear();
+        this.callbacks.onStatus("closed");
+      }
+    }
+
+    /**
+     * WebSocketTransport stub — drop-in replacement for HttpTransport once
+     * a streaming /ws/analyze endpoint is added on the backend.
+     *
+     * Expected server message contract:
+     *   { seq: number, is_final: boolean, ...AnalyzeResponseFields }
+     * Mapped into the UI upsert shape:
+     *   { seq, isFinal: Boolean(msg.is_final), latencyMs, data }
+     * Partial updates (isFinal: false) refine an existing ring in place;
+     * final updates (isFinal: true) lock the ring.
+     */
+    class WebSocketTransport {
+      constructor(callbacks, wsPath = "/ws/analyze") {
+        this.callbacks = callbacks;
+        this.wsPath = wsPath;
+        this.socket = null;
+        this.sentAt = new Map();
+      }
+
+      start() {
+        this.callbacks.onStatus("connecting");
+        throw new Error("WebSocketTransport is a stub; set ACTIVE_TRANSPORT = 'http'.");
+      }
+
+      sendChunk(seq, _blob) {
+        this.sentAt.set(seq, performance.now());
+        // Future: send binary frame + seq header over this.socket
+      }
+
+      stop() {
+        this.callbacks.onStatus("closed");
+      }
+
+      close() {
+        if (this.socket) this.socket.close();
+        this.sentAt.clear();
+        this.callbacks.onStatus("closed");
+      }
+    }
+
+    function createTransport(kind, callbacks) {
+      if (kind === "ws") return new WebSocketTransport(callbacks);
+      return new HttpTransport(callbacks);
+    }
+
+    // =========================================================================
+    // 2. Audio Capture Module (swappable for AudioWorklet PCM emitter)
+    // =========================================================================
+    class AudioCapture {
+      constructor({ onChunk, onAmplitude, onTick, onState, onDenied }) {
+        this.onChunk = onChunk;
+        this.onAmplitude = onAmplitude;
+        this.onTick = onTick;
+        this.onState = onState;
+        this.onDenied = onDenied;
+
+        this.active = false;
+        this.stream = null;
+        this.recorder = null;
+        this.audioCtx = null;
+        this.analyser = null;
+        this.ampData = null;
+        this.rafId = null;
+        this.sliceTimer = null;
+        this.tickTimer = null;
+        this.sliceStartMs = 0;
+        this.currentSeq = 0;
+      }
+
+      static pickMimeType() {
+        if (typeof MediaRecorder === "undefined") return "";
+        const prefs = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"];
+        return prefs.find((m) => MediaRecorder.isTypeSupported(m)) || "";
+      }
+
+      async start(nextSeqFn) {
+        if (this.active) return;
+        if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+          this.onDenied("Microphone capture is unavailable in this browser.");
+          return;
+        }
+
+        try {
+          this.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        } catch (err) {
+          this.onDenied(`Microphone permission denied (${err.message || "blocked"}).`);
+          return;
+        }
+
+        this.active = true;
+        this.onState("recording");
+
+        // Setup AnalyserNode for live outermost ring amplitude modulation
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtx) {
+          this.audioCtx = new AudioCtx();
+          const source = this.audioCtx.createMediaStreamSource(this.stream);
+          this.analyser = this.audioCtx.createAnalyser();
+          this.analyser.fftSize = 256;
+          source.connect(this.analyser);
+          this.ampData = new Uint8Array(this.analyser.fftSize);
+          this._pumpAmplitude();
+        }
+
+        this._startSlice(nextSeqFn);
+        this.tickTimer = setInterval(() => {
+          if (!this.active) return;
+          const elapsed = Math.min(CHUNK_DURATION_MS / 1000, (Date.now() - this.sliceStartMs) / 1000);
+          this.onTick(this.currentSeq, elapsed);
+        }, 100);
+      }
+
+      _pumpAmplitude() {
+        if (!this.active || !this.analyser) return;
+        this.analyser.getByteTimeDomainData(this.ampData);
+        let sumSq = 0;
+        for (let i = 0; i < this.ampData.length; i++) {
+          const v = (this.ampData[i] - 128) / 128;
+          sumSq += v * v;
+        }
+        const rms = Math.sqrt(sumSq / this.ampData.length);
+        this.onAmplitude(Math.min(1, rms * 4.2));
+        this.rafId = requestAnimationFrame(() => this._pumpAmplitude());
+      }
+
+      _startSlice(nextSeqFn) {
+        if (!this.active || !this.stream) return;
+
+        const mimeType = AudioCapture.pickMimeType();
+        const recorder = mimeType
+          ? new MediaRecorder(this.stream, { mimeType })
+          : new MediaRecorder(this.stream);
+
+        const seq = nextSeqFn();
+        this.currentSeq = seq;
+        this.sliceStartMs = Date.now();
+        this.recorder = recorder;
+
+        let parts = [];
+        recorder.ondataavailable = (e) => {
+          if (e.data && e.data.size > 0) parts.push(e.data);
+        };
+
+        recorder.onstop = () => {
+          const elapsed = Date.now() - this.sliceStartMs;
+          const type = recorder.mimeType || "audio/webm";
+          const ext = type.includes("mp4") ? "m4a" : "webm";
+
+          if (parts.length > 0 && elapsed >= MIN_STOP_CHUNK_MS) {
+            const blob = new Blob(parts, { type });
+            parts = []; // release slice buffers promptly
+            this.onChunk(seq, blob, `ring_${seq}.${ext}`);
+          } else {
+            parts = [];
+            this.onChunk(seq, null, null); // discarded short tail
+          }
+
+          if (this.active) {
+            this._startSlice(nextSeqFn);
+          }
+        };
+
+        recorder.start();
+        clearTimeout(this.sliceTimer);
+        this.sliceTimer = setTimeout(() => {
+          if (recorder.state === "recording") recorder.stop();
+        }, CHUNK_DURATION_MS);
+      }
+
+      stop() {
+        this.active = false;
+        clearTimeout(this.sliceTimer);
+        clearInterval(this.tickTimer);
+        if (this.rafId) cancelAnimationFrame(this.rafId);
+
+        if (this.recorder && this.recorder.state === "recording") {
+          this.recorder.stop();
+        }
+        if (this.stream) {
+          this.stream.getTracks().forEach((t) => t.stop());
+          this.stream = null;
+        }
+        if (this.audioCtx) {
+          this.audioCtx.close().catch(() => {});
+          this.audioCtx = null;
+          this.analyser = null;
+          this.ampData = null;
+        }
+        this.onAmplitude(0);
+        this.onState("stopped");
+      }
+    }
+
+    // =========================================================================
+    // 3. Application State & Transport-Agnostic Store
+    // =========================================================================
+    const SVG_NS = "http://www.w3.org/2000/svg";
+    const CORE_RADIUS = 70;
+    const MAX_RADIUS = 232;
+
+    const appState = {
+      nextSeq: 0,
+      chunks: new Map(), // seq -> { seq, source, isFinal, status, latencyMs, data, error }
+      selectedSeq: null,
+      recordingSeq: null,
+      isRecording: false,
+      uiState: "idle", // idle | mic_denied | recording | analysing | unknown | insufficient | server_error
+      connStatus: "idle",
+      liveAmp: 0,
+      notice: "Click the core to record 5s chunks, or upload/drop an audio file.",
+      noticeError: false,
+    };
+
+    const dom = {
+      chunkCount: document.getElementById("chunkCount"),
+      avgLatency: document.getElementById("avgLatency"),
+      connDot: document.getElementById("connDot"),
+      connText: document.getElementById("connText"),
+      ringStage: document.getElementById("ringStage"),
+      guideLayer: document.getElementById("guideLayer"),
+      ringLayer: document.getElementById("ringLayer"),
+      liveRing: document.getElementById("liveRing"),
+      coreBtn: document.getElementById("coreBtn"),
+      coreLabel: document.getElementById("coreLabel"),
+      coreMain: document.getElementById("coreMain"),
+      coreSub: document.getElementById("coreSub"),
+      fileInput: document.getElementById("fileInput"),
+      clearBtn: document.getElementById("clearBtn"),
+      panelHeading: document.getElementById("panelHeading"),
+      uiStateTag: document.getElementById("uiStateTag"),
+      predValue: document.getElementById("predValue"),
+      confValue: document.getElementById("confValue"),
+      qualityValue: document.getElementById("qualityValue"),
+      procMsValue: document.getElementById("procMsValue"),
+      panelAvgValue: document.getElementById("panelAvgValue"),
+      seqValue: document.getElementById("seqValue"),
+      verdictValue: document.getElementById("verdictValue"),
+      verdictMeta: document.getElementById("verdictMeta"),
+      rawResponse: document.getElementById("rawResponse"),
+      noticeLine: document.getElementById("noticeLine"),
+      timelineHint: document.getElementById("timelineHint"),
+      chipStrip: document.getElementById("chipStrip"),
+    };
+
+    const transportCallbacks = {
+      onResult: handleTransportResult,
+      onError: handleTransportError,
+      onStatus: handleTransportStatus,
+    };
+
+    const activeTransport = createTransport(ACTIVE_TRANSPORT, transportCallbacks);
+    // File upload always uses HTTP regardless of ACTIVE_TRANSPORT
+    const uploadTransport = ACTIVE_TRANSPORT === "http"
+      ? activeTransport
+      : new HttpTransport(transportCallbacks);
+
+    function allocateSeq(source) {
+      const seq = ++appState.nextSeq;
+      appState.chunks.set(seq, {
+        seq,
+        source,
+        isFinal: false,
+        status: "forming", // forming | analysing | ready | error
+        latencyMs: null,
+        data: null,
+        error: null,
+      });
+      return seq;
+    }
+
+    function handleTransportStatus(state) {
+      appState.connStatus = state;
+      dom.connDot.dataset.conn = state;
+      dom.connText.textContent = state.toUpperCase();
+    }
+
+    function handleTransportResult(msg) {
+      const existing = appState.chunks.get(msg.seq) || { seq: msg.seq, source: "stream" };
+      const data = msg.data || {};
+      const updated = {
+        ...existing,
+        isFinal: Boolean(msg.isFinal),
+        status: msg.isFinal ? "ready" : "forming",
+        latencyMs: msg.latencyMs,
+        data,
+        error: null,
+      };
+      appState.chunks.set(msg.seq, updated);
+
+      // Update selected chunk to newest final result unless user is inspecting an earlier one manually
+      if (appState.selectedSeq === null || msg.isFinal) {
+        appState.selectedSeq = msg.seq;
+      }
+
+      if (!appState.isRecording) {
+        const anyInFlight = Array.from(appState.chunks.values()).some((c) => c.status === "analysing");
+        if (anyInFlight) {
+          appState.uiState = "analysing";
+        } else if (data.audio_quality === "insufficient") {
+          appState.uiState = "insufficient";
+        } else if (data.gender?.prediction === "unknown") {
+          appState.uiState = "unknown";
+        } else {
+          appState.uiState = "idle";
+        }
+      }
+
+      appState.notice = msg.isFinal
+        ? `Chunk #${msg.seq} locked (${data.gender?.prediction || "unknown"}, ${data.audio_quality || "insufficient"}).`
+        : `Chunk #${msg.seq} forming...`;
+      appState.noticeError = false;
+      render();
+    }
+
+    function handleTransportError(err) {
+      const seq = err.seq;
+      if (seq != null && appState.chunks.has(seq)) {
+        const existing = appState.chunks.get(seq);
+        appState.chunks.set(seq, {
+          ...existing,
+          isFinal: true,
+          status: "error",
+          error: err.message,
+        });
+        appState.selectedSeq = seq;
+      }
+      if (!appState.isRecording) {
+        appState.uiState = "server_error";
+      }
+      appState.notice = `Chunk #${seq ?? "?"} error: ${err.message}`;
+      appState.noticeError = true;
+      render();
+    }
+
+    // Confidence-weighted call verdict computed in the browser
+    function computeCallVerdict() {
+      let maleWeight = 0;
+      let femaleWeight = 0;
+      let qualifying = 0;
+
+      for (const c of appState.chunks.values()) {
+        if (!c.isFinal || c.status !== "ready" || !c.data?.gender) continue;
+        const pred = c.data.gender.prediction;
+        const conf = Number(c.data.gender.confidence || 0);
+        if (pred === "male") {
+          maleWeight += conf;
+          qualifying += 1;
+        } else if (pred === "female") {
+          femaleWeight += conf;
+          qualifying += 1;
+        }
+      }
+
+      if (qualifying === 0 || maleWeight === femaleWeight) {
+        return { prediction: "unknown", share: 0, qualifying };
+      }
+      const total = maleWeight + femaleWeight;
+      if (femaleWeight > maleWeight) {
+        return { prediction: "female", share: femaleWeight / total, qualifying };
+      }
+      return { prediction: "male", share: maleWeight / total, qualifying };
+    }
+
+    function computeLatencyStats() {
+      const latencies = [];
+      for (const c of appState.chunks.values()) {
+        if (c.isFinal && c.status === "ready" && typeof c.data?.processing_ms === "number") {
+          latencies.push(c.data.processing_ms);
+        }
+      }
+      if (latencies.length === 0) return { count: 0, avgMs: null };
+      const sum = latencies.reduce((a, b) => a + b, 0);
+      return { count: latencies.length, avgMs: sum / latencies.length };
+    }
+
+    // =========================================================================
+    // 4. SVG Ring Renderer & UI Sync (zero knowledge of fetch/transport)
+    // =========================================================================
+    function computeRingMetrics(slotCount) {
+      // Compact rings at every 10th chunk boundary: 1..10 -> cap 10, 11..20 -> cap 20, etc.
+      const capacity = Math.max(10, Math.ceil(Math.max(slotCount, 1) / 10) * 10);
+      const innerStart = CORE_RADIUS + 10;
+      const step = (MAX_RADIUS - innerStart) / capacity;
+      return { capacity, innerStart, step };
+    }
+
+    function ringStrokeColor(chunk) {
+      if (chunk.status === "error") return "248, 113, 113";
+      const pred = chunk.data?.gender?.prediction || "unknown";
+      if (pred === "female") return "245, 158, 11";
+      if (pred === "male") return "45, 212, 191";
+      return "148, 163, 184";
+    }
+
+    function ringStyle(chunk, step) {
+      const rgb = ringStrokeColor(chunk);
+      if (chunk.status === "forming" || chunk.status === "analysing") {
+        return {
+          stroke: `rgba(${rgb}, 0.55)`,
+          width: Math.max(1.2, Math.min(4.2, step * 0.34)),
+          dash: "4 4",
+        };
+      }
+      if (chunk.status === "error") {
+        return {
+          stroke: `rgba(${rgb}, 0.75)`,
+          width: Math.max(1.2, Math.min(4.2, step * 0.34)),
+          dash: "3 5",
+        };
+      }
+
+      const conf = Math.max(0, Math.min(1, Number(chunk.data?.gender?.confidence || 0)));
+      const quality = chunk.data?.audio_quality || "insufficient";
+      const opacity = (0.30 + conf * 0.68).toFixed(3);
+      const minW = Math.max(1.0, step * 0.22);
+      const maxW = Math.max(2.0, Math.min(9.5, step * 0.72));
+      const width = Number((minW + conf * (maxW - minW)).toFixed(2));
+
+      let dash = "";
+      if (quality === "degraded") dash = "1.6 2.2";
+      else if (quality === "insufficient") dash = "8 6";
+
+      return {
+        stroke: `rgba(${rgb}, ${opacity})`,
+        width,
+        dash,
+      };
+    }
+
+    function renderRings() {
+      const chunks = Array.from(appState.chunks.values()).sort((a, b) => a.seq - b.seq);
+      const totalSlots = Math.max(chunks.length + (appState.isRecording ? 1 : 0), 1);
+      const { innerStart, step } = computeRingMetrics(totalSlots);
+
+      // Concentric faint reference guides
+      dom.guideLayer.innerHTML = "";
+      const guideStep = Math.max(step * 2, 12);
+      for (let r = innerStart; r <= MAX_RADIUS; r += guideStep) {
+        const g = document.createElementNS(SVG_NS, "circle");
+        g.setAttribute("cx", "0");
+        g.setAttribute("cy", "0");
+        g.setAttribute("r", r.toFixed(1));
+        g.setAttribute("fill", "none");
+        g.setAttribute("stroke", "rgba(29, 39, 56, 0.55)");
+        g.setAttribute("stroke-width", "0.75");
+        dom.guideLayer.appendChild(g);
+      }
+
+      dom.ringLayer.innerHTML = "";
+      chunks.forEach((chunk, index) => {
+        const r = Math.min(MAX_RADIUS - 2, innerStart + index * step);
+        const st = ringStyle(chunk, step);
+        const circle = document.createElementNS(SVG_NS, "circle");
+        circle.setAttribute("cx", "0");
+        circle.setAttribute("cy", "0");
+        circle.setAttribute("r", r.toFixed(1));
+        circle.setAttribute("stroke", st.stroke);
+        circle.setAttribute("stroke-width", String(st.width));
+        if (st.dash) circle.setAttribute("stroke-dasharray", st.dash);
+
+        let cls = "ring-path";
+        if (!chunk.isFinal) cls += " forming";
+        if (chunk.seq === appState.selectedSeq) cls += " selected";
+        circle.setAttribute("class", cls);
+        circle.style.cursor = "pointer";
+        circle.addEventListener("click", () => {
+          appState.selectedSeq = chunk.seq;
+          render();
+        });
+        dom.ringLayer.appendChild(circle);
+      });
+
+      // Outermost live AnalyserNode ring while recording
+      if (appState.isRecording) {
+        const liveIndex = chunks.filter((c) => c.seq !== appState.recordingSeq).length;
+        const baseR = Math.min(MAX_RADIUS - 4, innerStart + liveIndex * step);
+        const r = Math.min(MAX_RADIUS - 1, baseR + appState.liveAmp * Math.min(6, step * 0.4));
+        dom.liveRing.setAttribute("r", r.toFixed(2));
+        dom.liveRing.setAttribute("stroke", `rgba(248, 113, 113, ${(0.35 + appState.liveAmp * 0.55).toFixed(2)})`);
+        dom.liveRing.setAttribute("stroke-width", Math.max(1.2, Math.min(3.5, step * 0.28 + appState.liveAmp * 1.5)).toFixed(2));
+      } else {
+        dom.liveRing.setAttribute("stroke", "rgba(148, 163, 184, 0)");
+      }
+    }
+
+    function renderCoreAndVerdict(verdict) {
+      dom.coreBtn.dataset.state = appState.isRecording ? "recording" : appState.uiState;
+      dom.coreBtn.setAttribute("aria-pressed", appState.isRecording ? "true" : "false");
+
+      if (appState.isRecording) {
+        dom.coreLabel.textContent = `CHUNK #${appState.recordingSeq ?? "-"}`;
+        dom.coreMain.textContent = "STOP";
+        dom.coreSub.textContent = "listening";
+        dom.coreBtn.setAttribute("aria-label", "Stop microphone recording");
+        return;
+      }
+
+      dom.coreBtn.setAttribute("aria-label", "Start recording 5-second audio chunks");
+      if (appState.chunks.size === 0) {
+        dom.coreLabel.textContent = "READY";
+        dom.coreMain.textContent = "RECORD";
+        dom.coreSub.textContent = "5s chunks";
+      } else {
+        dom.coreLabel.textContent = "BROWSER VOTE";
+        dom.coreMain.textContent = verdict.prediction.toUpperCase();
+        dom.coreSub.textContent = verdict.qualifying > 0
+          ? `${(verdict.share * 100).toFixed(0)}% · tap rec`
+          : "tap to record";
+      }
+    }
+
+    function renderPanel(verdict, stats) {
+      dom.chunkCount.textContent = String(appState.chunks.size);
+      const avgText = stats.avgMs !== null ? `${stats.avgMs.toFixed(1)} ms` : "-";
+      dom.avgLatency.textContent = avgText;
+      dom.panelAvgValue.textContent = avgText;
+      dom.uiStateTag.dataset.uiState = appState.uiState;
+      dom.uiStateTag.textContent = appState.uiState.replace("_", " ");
+
+      dom.verdictValue.textContent = verdict.prediction;
+      dom.verdictMeta.textContent = verdict.qualifying > 0
+        ? `Weighted over ${verdict.qualifying} qualifying chunk${verdict.qualifying > 1 ? "s" : ""}`
+        : "No qualifying chunks";
+
+      const selected = appState.selectedSeq !== null ? appState.chunks.get(appState.selectedSeq) : null;
+      if (!selected) {
+        dom.panelHeading.textContent = "Chunk Readout";
+        dom.predValue.textContent = "-";
+        dom.predValue.dataset.gender = "unknown";
+        dom.confValue.textContent = "-";
+        dom.qualityValue.textContent = "-";
+        dom.qualityValue.className = "kv-val";
+        dom.procMsValue.textContent = "-";
+        dom.seqValue.textContent = "-";
+        dom.rawResponse.textContent = "Waiting for audio input.";
+      } else if (selected.status === "error") {
+        dom.panelHeading.textContent = `Chunk #${selected.seq} (${selected.source})`;
+        dom.predValue.textContent = "error";
+        dom.predValue.dataset.gender = "unknown";
+        dom.confValue.textContent = "-";
+        dom.qualityValue.textContent = "error";
+        dom.qualityValue.className = "kv-val insufficient";
+        dom.procMsValue.textContent = "-";
+        dom.seqValue.textContent = `#${selected.seq}`;
+        dom.rawResponse.textContent = JSON.stringify({ error: selected.error }, null, 2);
+      } else if (!selected.data) {
+        dom.panelHeading.textContent = `Chunk #${selected.seq} (${selected.source})`;
+        dom.predValue.textContent = "analysing";
+        dom.predValue.dataset.gender = "unknown";
+        dom.confValue.textContent = "...";
+        dom.qualityValue.textContent = "pending";
+        dom.qualityValue.className = "kv-val";
+        dom.procMsValue.textContent = "...";
+        dom.seqValue.textContent = `#${selected.seq}`;
+        dom.rawResponse.textContent = "Awaiting /analyze response...";
+      } else {
+        const d = selected.data;
+        const pred = d.gender?.prediction || "unknown";
+        const conf = Number(d.gender?.confidence || 0);
+        const qual = d.audio_quality || "insufficient";
+
+        dom.panelHeading.textContent = `Chunk #${selected.seq} (${selected.source})`;
+        dom.predValue.textContent = pred;
+        dom.predValue.dataset.gender = pred;
+        dom.confValue.textContent = `${(conf * 100).toFixed(1)}%`;
+        dom.qualityValue.textContent = qual;
+        dom.qualityValue.className = `kv-val ${qual}`;
+        dom.procMsValue.textContent = typeof d.processing_ms === "number" ? `${d.processing_ms} ms` : "-";
+        dom.seqValue.textContent = `#${selected.seq}${selected.isFinal ? "" : " (forming)"}`;
+        dom.rawResponse.textContent = JSON.stringify(d, null, 2);
+      }
+
+      dom.noticeLine.textContent = appState.notice;
+      dom.noticeLine.className = appState.noticeError ? "notice error" : "notice";
+      dom.clearBtn.disabled = appState.isRecording || appState.chunks.size === 0;
+    }
+
+    function renderTimeline() {
+      const chunks = Array.from(appState.chunks.values()).sort((a, b) => a.seq - b.seq);
+      if (chunks.length === 0) {
+        dom.timelineHint.textContent = "No chunks yet";
+        dom.chipStrip.innerHTML = '<span class="chip-empty">Analysed 5-second rings will appear here in sequence.</span>';
+        return;
+      }
+
+      dom.timelineHint.textContent = `${chunks.length} chunk${chunks.length > 1 ? "s" : ""} · ring scale ${computeRingMetrics(chunks.length).capacity}`;
+      dom.chipStrip.innerHTML = "";
+      for (const chunk of chunks) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "chip" + (chunk.seq === appState.selectedSeq ? " selected" : "");
+
+        if (chunk.status === "error") {
+          btn.dataset.status = "error";
+          btn.textContent = `#${chunk.seq} · error`;
+        } else if (!chunk.data) {
+          btn.dataset.gender = "unknown";
+          btn.textContent = `#${chunk.seq} · analysing`;
+        } else {
+          const pred = chunk.data.gender?.prediction || "unknown";
+          const conf = (Number(chunk.data.gender?.confidence || 0) * 100).toFixed(0);
+          const qual = chunk.data.audio_quality || "insufficient";
+          btn.dataset.gender = pred;
+          btn.textContent = `#${chunk.seq} · ${pred} ${conf}% · ${qual}`;
+        }
+
+        const selectChunk = () => {
+          appState.selectedSeq = chunk.seq;
+          render();
+        };
+        btn.addEventListener("mouseenter", selectChunk);
+        btn.addEventListener("focus", selectChunk);
+        btn.addEventListener("click", selectChunk);
+        dom.chipStrip.appendChild(btn);
+      }
+    }
+
+    function render() {
+      const verdict = computeCallVerdict();
+      const stats = computeLatencyStats();
+      renderRings();
+      renderCoreAndVerdict(verdict);
+      renderPanel(verdict, stats);
+      renderTimeline();
+    }
+
+    // =========================================================================
+    // 5. Wire Capture & File Upload Events
+    // =========================================================================
+    const capture = new AudioCapture({
+      onState(state) {
+        appState.isRecording = state === "recording";
+        if (state === "recording") {
+          appState.uiState = "recording";
+        } else {
+          appState.recordingSeq = null;
+          const anyInFlight = Array.from(appState.chunks.values()).some((c) => c.status === "analysing");
+          if (anyInFlight) appState.uiState = "analysing";
+          else if (appState.uiState === "recording") appState.uiState = "idle";
+        }
+        render();
+      },
+      onDenied(reason) {
+        appState.isRecording = false;
+        appState.uiState = "mic_denied";
+        appState.notice = reason;
+        appState.noticeError = true;
+        render();
+      },
+      onAmplitude(amp) {
+        appState.liveAmp = amp;
+        if (appState.isRecording) {
+          const chunks = Array.from(appState.chunks.values()).filter((c) => c.seq !== appState.recordingSeq);
+          const { innerStart, step } = computeRingMetrics(chunks.length + 1);
+          const baseR = Math.min(MAX_RADIUS - 4, innerStart + chunks.length * step);
+          dom.liveRing.setAttribute("r", Math.min(MAX_RADIUS - 1, baseR + amp * Math.min(6, step * 0.4)).toFixed(2));
+          dom.liveRing.setAttribute("stroke", `rgba(248, 113, 113, ${(0.35 + amp * 0.55).toFixed(2)})`);
+          dom.liveRing.setAttribute("stroke-width", Math.max(1.2, Math.min(3.5, step * 0.28 + amp * 1.5)).toFixed(2));
+        }
+      },
+      onTick(seq, elapsedSec) {
+        dom.coreSub.textContent = `${elapsedSec.toFixed(1)}s / 5.0s`;
+        appState.notice = `Recording chunk #${seq} (${elapsedSec.toFixed(1)}s / 5.0s)...`;
+        appState.noticeError = false;
+        dom.noticeLine.textContent = appState.notice;
+      },
+      onChunk(seq, blob, filename) {
+        if (!blob) {
+          appState.chunks.delete(seq);
+          render();
+          return;
+        }
+        const entry = appState.chunks.get(seq);
+        if (entry) {
+          entry.status = "analysing";
+          appState.chunks.set(seq, entry);
+        }
+        if (!appState.isRecording) {
+          appState.uiState = "analysing";
+        }
+        render();
+        activeTransport.sendChunk(seq, blob, filename);
+      },
+    });
+
+    function toggleRecording() {
+      if (appState.isRecording) {
+        capture.stop();
+        activeTransport.stop();
+        appState.notice = "Recording stopped. Computing browser verdict...";
+        appState.noticeError = false;
+        render();
+      } else {
+        // Fresh call voiceprint on new recording session
+        appState.nextSeq = 0;
+        appState.chunks.clear();
+        appState.selectedSeq = null;
+        activeTransport.start();
+        capture.start(() => {
+          const seq = allocateSeq("mic");
+          appState.recordingSeq = seq;
+          return seq;
+        });
+      }
+    }
+
+    function handleUploadFile(file) {
+      if (!file) return;
+      const seq = allocateSeq(`file: ${file.name}`);
+      const entry = appState.chunks.get(seq);
+      entry.status = "analysing";
+      appState.chunks.set(seq, entry);
+      appState.selectedSeq = seq;
+      if (!appState.isRecording) {
+        appState.uiState = "analysing";
+      }
+      appState.notice = `Uploading ${file.name} as chunk #${seq}...`;
+      appState.noticeError = false;
+      render();
+      uploadTransport.start();
+      uploadTransport.sendChunk(seq, file, file.name);
+    }
+
+    dom.coreBtn.addEventListener("click", toggleRecording);
+
+    dom.fileInput.addEventListener("change", () => {
+      const file = dom.fileInput.files?.[0];
+      handleUploadFile(file);
+      dom.fileInput.value = "";
+    });
+
+    // Keyboard support for Upload label
+    document.querySelector('label[for="fileInput"]').addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        dom.fileInput.click();
+      }
+    });
+
+    // Drag & drop onto the ring stage
+    dom.ringStage.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      dom.ringStage.classList.add("drag-over");
+    });
+    dom.ringStage.addEventListener("dragleave", (e) => {
+      if (!dom.ringStage.contains(e.relatedTarget)) {
+        dom.ringStage.classList.remove("drag-over");
+      }
+    });
+    dom.ringStage.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dom.ringStage.classList.remove("drag-over");
+      const file = e.dataTransfer?.files?.[0];
+      handleUploadFile(file);
+    });
+
+    dom.clearBtn.addEventListener("click", () => {
+      if (appState.isRecording) return;
+      appState.nextSeq = 0;
+      appState.chunks.clear();
+      appState.selectedSeq = null;
+      appState.uiState = "idle";
+      appState.notice = "Rings cleared. Ready for recording or file upload.";
+      appState.noticeError = false;
+      activeTransport.close();
+      handleTransportStatus("idle");
+      render();
+    });
+
+    window.addEventListener("beforeunload", () => {
+      if (appState.isRecording) capture.stop();
+      activeTransport.close();
+    });
+
+    render();
+  </script>
+</body>
+</html>
