@@ -4,6 +4,20 @@ Chronological record of architectural decisions, trade-offs, and reproducible be
 
 ---
 
+## Step 4 — Containerization, `uv` Migration & Live Verification
+
+- **Dependency Management (`pyproject.toml`, `uv.lock`, `requirements.txt`):** Migrated Docker builds to `uv sync --locked --no-dev` using `pyproject.toml` + `uv.lock` with `[tool.uv.sources]` routing Linux `torch==2.16.0` to `https://download.pytorch.org/whl/cpu` (avoiding multi-GB CUDA wheels), while keeping `requirements.txt` updated (`torch>=2.5`).
+- **Lean Build Context (`.dockerignore`, `Dockerfile`):** Added `.dockerignore` excluding `.git`, `.venv`, `samples/`, `benchmark/`, `*.whl`, and `*.png`; installed `ffmpeg` + `libsndfile1` in `python:3.12-slim`; fixed multi-line `ENV`/`RUN` continuations and cached `uv` downloads via BuildKit cache mount; pre-embedded `JaesungHuh/voice-gender-classifier` (`61.91 MB`) and Silero VAD ONNX weights during build with `HF_HUB_OFFLINE=1`.
+- **Live Container Smoke Test (`docker compose up`):**
+  - Offline model load: `136 ms` (`HF_HUB_OFFLINE=1`)
+  - `GET /healthz` -> `200 {"ok":true}`
+  - `GET /` -> `200 text/html` (`50,224 B` Voice Rings UI)
+  - `POST /analyze` (`tests/fixtures/speech_sample.flac`) -> `male` (`0.9853`), `good`, `106 ms`
+  - `POST /analyze` (`tests/fixtures/speech_female.flac`) -> `female` (`0.991`), `good`, `87 ms`
+  - `POST /analyze` (corrupt bytes) -> `200`, `unknown` (`0.0`), `insufficient`, `87 ms`
+
+---
+
 ## Step 3 — Voice Rings Web UI (`app/static/index.html`, `GET /`)
 
 - **Concept & Layout:** Redesigned `app/static/index.html` as a calm, dark-ink scientific instrument (`Voice Rings`) served at `GET /`. Each analysed 5-second chunk adds an outward concentric SVG ring from the central record/stop core; while recording, an outermost live ring modulates with `Web Audio AnalyserNode` mic RMS amplitude before locking in.

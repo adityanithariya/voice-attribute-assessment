@@ -71,14 +71,14 @@ tests/
   test_analyze.py  a stub test to extend
 samples/
   README.md      how to grab a sample audio clip (we don't ship audio)
-Dockerfile, docker-compose.yml, requirements.txt
+Dockerfile, docker-compose.yml, pyproject.toml, uv.lock
 ```
 
 ## Running it
 
 ```bash
-pip install -r requirements.txt
-uvicorn app.main:app --reload       # on :8000
+uv sync
+uv run uvicorn app.main:app --reload       # on :8000
 # then POST an audio file to /analyze, and build your UI against it
 ```
 
@@ -127,11 +127,12 @@ For full benchmark tables, model evaluations, and chronological decision logs, s
 ## Running & Testing
 
 ```bash
-# Local
-uvicorn app.main:app --reload        # UI at http://localhost:8000
-pytest -v                           # 11 unit & integration tests
+# Local (with uv — recommended)
+uv sync
+uv run uvicorn app.main:app --reload  # UI at http://localhost:8000
+uv run pytest -v                      # 11 unit & integration tests
 
-# Docker (weights pre-embedded at build time, runs offline)
+# Docker (uv-locked CPU PyTorch + weights pre-embedded at build time, runs offline)
 docker compose up --build
 ```
 
