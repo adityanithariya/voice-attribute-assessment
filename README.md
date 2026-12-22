@@ -91,3 +91,27 @@ uvicorn app.main:app --reload       # on :8000
 **Use the provided key** (see `SETUP.md`) for your AI usage.
 
 Good luck, and have fun with it.
+
+---
+
+# Implementation
+
+For full benchmark tables, model evaluations, and chronological decision logs, see [`CHANGELOG.md`](CHANGELOG.md).
+
+## Request Flow (`POST /analyze`)
+
+1. **In-Memory Audio Ingestion (`app/audio.py`)**
+   - **Decode & Resample:** `load_audio_with_info()` reads uploaded bytes strictly in RAM (`soundfile` via `io.BytesIO` for WAV/FLAC/OGG/MP3 in ~0.15–3 ms, falling back to `ffmpeg` via `pipe:0`/`pipe:1` for browser `webm/opus` or `m4a` in ~32 ms), downmixes to mono, and resamples to 16 kHz (`scipy.signal.resample_poly`).
+   - **Known caveat:** Upsampling 8 kHz telephony audio to 16 kHz does not recover frequencies above 4 kHz; `orig_sr` is logged for visibility.
+   - **Graceful errors:** Empty/corrupt uploads raise `AudioDecodeError`, handled in `app/main.py` as HTTP `200` with `audio_quality="insufficient"` rather than `500`.
+
+2. **Signal Quality & VAD (`app/audio.py`)**
+   - **Checks:** Duration (`>= 0.5s`), DC-removed RMS, clipping ratio, **Silero VAD** (`onnx=True` via `onnxruntime`, warmed up at startup via `warmup_vad()`), and non-speech frame-median SNR (with noise-power subtraction).
+   - **Why Silero VAD:** Chosen over custom DSP heuristics and WebRTC VAD to avoid brittle hand-tuned thresholds while reliably rejecting white noise and steady tones (~12 ms p50 on 5s audio; see [`CHANGELOG.md`](CHANGELOG.md)).
+   - **Degradation:** Clips flagged `insufficient` short-circuit inference and return `"unknown"` attributes.
+
+3. **Gender Inference (`app/inference.py`)** *(Next — benchmarked in `benchmark/benchmark_gender_models.py`, see [`CHANGELOG.md`](CHANGELOG.md#step-2--gender-inference-model-selection-benchmarking-complete))*
+
+4. **Privacy Guarantee**
+   - Uploaded audio bytes are processed strictly in memory (`BytesIO` and `ffmpeg` stdin/stdout pipes), never written to disk, and never logged (only non-PII telemetry such as `contact_id`, `processing_ms`, `audio_quality`, and prediction labels are logged).
+
